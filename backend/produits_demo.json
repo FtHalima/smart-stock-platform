@@ -1,0 +1,14 @@
+[
+  {
+    "sku": "SERUM",
+    "nom": "Sérum vitamine C",
+    "unite": "flacon",
+    "stock_disponible": 5
+  },
+  {
+    "sku": "CREME",
+    "nom": "Crème hydratante",
+    "unite": "pot",
+    "stock_disponible": 0
+  }
+]
