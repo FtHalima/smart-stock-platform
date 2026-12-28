@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>StockCosmétiques</title>
+    <link rel="stylesheet" href="/web/style.css" />
+    <script type="module" src="/web/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <a href="#catalogue" class="brand"
+        ><span aria-hidden="true">S</span>StockCosmétiques</a
+      >
+      <nav id="nav"></nav>
+      <button id="logout" hidden>Déconnexion</button>
+    </header>
+    <main>
+      <p id="message" role="status" hidden></p>
+      <section id="content" aria-live="polite">
+        Chargement du catalogue…
+      </section>
+    </main>
+  </body>
+</html>
