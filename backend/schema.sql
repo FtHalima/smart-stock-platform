@@ -108,3 +108,20 @@ CREATE TABLE IF NOT EXISTS supplier_orders (
     UNIQUE (created_by, request_id)
 );
 
+
+ALTER TABLE products
+    ADD COLUMN IF NOT EXISTS prix_dh NUMERIC(10, 2)
+    CHECK (prix_dh >= 0);
+
+ALTER TABLE order_lines
+    ADD COLUMN IF NOT EXISTS prix_unitaire_dh NUMERIC(10, 2)
+    CHECK (prix_unitaire_dh >= 0);
+
+ALTER TABLE customer_orders
+    ADD COLUMN IF NOT EXISTS delivery_address VARCHAR(250),
+    ADD COLUMN IF NOT EXISTS delivery_city    VARCHAR(100),
+    ADD COLUMN IF NOT EXISTS delivery_phone   VARCHAR(30);
+ALTER TABLE stock_users
+    ADD COLUMN IF NOT EXISTS delivery_address VARCHAR(250),
+    ADD COLUMN IF NOT EXISTS delivery_city VARCHAR(100),
+    ADD COLUMN IF NOT EXISTS delivery_phone VARCHAR(30);

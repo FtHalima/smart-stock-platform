@@ -5,7 +5,7 @@ def catalogue(conn):
     return conn.execute("""
         SELECT p.sku, p.name AS nom, p.unit AS unite, a.quantity AS stock_disponible,
                p.lead_days AS delai_jours, p.safety_stock AS stock_securite,
-               p.categorie, p.format_ml
+               p.categorie, p.format_ml, p.prix_dh::text AS prix_dh
         FROM products p LEFT JOIN available_stock a USING(sku) ORDER BY p.sku
     """).fetchall()
 
@@ -36,25 +36,75 @@ def create_order(conn, req, user, payload):
     items = order_items(payload)
     key = request_key(req)
     who = user["login"]
+    adresse = ville = telephone = None
+    if "livraison" in payload:
+        livraison = payload["livraison"]
+        if not isinstance(livraison, dict):
+            raise Problem(422, "Les informations de livraison sont invalides.")
+        adresse = string(livraison, "adresse", 250)
+        ville = string(livraison, "ville", 100)
+        telephone = string(livraison, "telephone", 30)
+
     row = conn.execute("""
-        INSERT INTO customer_orders(customer_id,request_id) VALUES(%s,%s)
-        ON CONFLICT DO NOTHING RETURNING id,status
-    """, (who,key)).fetchone()
+        INSERT INTO customer_orders (
+            customer_id, request_id, delivery_address, delivery_city, delivery_phone
+        )
+        VALUES (%s, %s, %s, %s, %s)
+        ON CONFLICT DO NOTHING
+        RETURNING id, status
+    """, (who, key, adresse, ville, telephone)).fetchone()
+
     if not row:
-        row = conn.execute("SELECT id,status FROM customer_orders WHERE customer_id=%s AND request_id=%s",
-                           (who,key)).fetchone()
-        lines = conn.execute("SELECT sku,quantity FROM order_lines WHERE order_id=%s", (row["id"],)).fetchall()
-        if {x["sku"]:x["quantity"] for x in lines} != items:
-            raise Problem(409, "Clé déjà utilisée pour un autre panier.")
+        row = conn.execute("""
+            SELECT id, status, delivery_address, delivery_city, delivery_phone
+            FROM customer_orders
+            WHERE customer_id = %s AND request_id = %s
+        """, (who, key)).fetchone()
+
+        lines = conn.execute("""
+            SELECT sku, quantity FROM order_lines WHERE order_id = %s
+        """, (row["id"],)).fetchall()
+
+        memes_articles = {x["sku"]: x["quantity"] for x in lines} == items
+        livraison_enregistree = (
+            row["delivery_address"], row["delivery_city"], row["delivery_phone"]
+        )
+        if not memes_articles or livraison_enregistree != (adresse, ville, telephone):
+            raise Problem(409, "Cette confirmation correspond déjà à une autre commande.")
+
         return {"id": row["id"], "statut": row["status"]}, 200
+
     lock_products(conn, items)
-    rows = conn.execute("SELECT sku,quantity FROM available_stock WHERE sku=ANY(%s)", (list(items),)).fetchall()
-    available = {x["sku"]:x["quantity"] for x in rows}
-    for sku, qty in items.items():
-        if qty > available.get(sku, 0):
-           raise Problem(409, "La quantité demandée est indisponible. Veuillez la réduire.")
-        conn.execute("INSERT INTO order_lines VALUES (%s,%s,%s)", (row["id"],sku,qty))
-    return {"id":row["id"],"statut":"confirmée"}, 201
+
+    produits = conn.execute(
+        """
+        SELECT p.sku, p.prix_dh, a.quantity AS disponible
+        FROM products p
+        LEFT JOIN available_stock a ON a.sku = p.sku
+        WHERE p.sku = ANY(%s)
+        """,
+        (list(items),),
+    ).fetchall()
+    par_reference = {p["sku"]: p for p in produits}
+
+    for sku, quantite in items.items():
+        produit = par_reference[sku]
+
+        if produit["disponible"] is None or quantite > produit["disponible"]:
+            raise Problem(409, "La quantité demandée est indisponible. Veuillez la réduire.")
+
+        if produit["prix_dh"] is None:
+            raise Problem(409, "Le prix de ce produit doit être renseigné avant la commande.")
+
+        conn.execute(
+            """
+            INSERT INTO order_lines (order_id, sku, quantity, prix_unitaire_dh)
+            VALUES (%s, %s, %s, %s)
+            """,
+            (row["id"], sku, quantite, produit["prix_dh"]),
+        )
+
+    return {"id": row["id"], "statut": "confirmée"}, 201
 
 
 def adjust_stock(conn, sku, delta):
@@ -90,13 +140,37 @@ def receive(conn, req, user, payload):
 
 
 def order_list(conn, customer=None):
-    where = "WHERE o.customer_id=%s" if customer else ""
+    where = "WHERE o.customer_id = %s" if customer is not None else ""
+    params = (customer,) if customer is not None else ()
+
     return conn.execute(f"""
-        SELECT o.id,o.status AS statut,o.customer_id AS client,o.confirmed_at::text AS date,
-          jsonb_agg(jsonb_build_object('sku',l.sku,'quantite',l.quantity) ORDER BY l.sku) AS lignes
-        FROM customer_orders o JOIN order_lines l ON l.order_id=o.id {where}
-        GROUP BY o.id ORDER BY o.id DESC
-    """, (customer,) if customer else ()).fetchall()
+        SELECT
+            o.id,
+            o.status AS statut,
+            o.customer_id AS client,
+            o.confirmed_at::text AS date,
+            o.delivery_address AS adresse, o.delivery_city AS ville, o.delivery_phone AS telephone,
+            jsonb_agg(
+                jsonb_build_object(
+                    'sku', l.sku,
+                    'nom', p.name,
+                    'quantite', l.quantity,
+                    'prix_unitaire_dh', l.prix_unitaire_dh::text,
+                    'sous_total_dh', (l.quantity * l.prix_unitaire_dh)::text
+                )
+                ORDER BY l.sku
+            ) AS lignes,
+            CASE
+                WHEN count(l.prix_unitaire_dh) = count(*)
+                THEN sum(l.quantity * l.prix_unitaire_dh)::text
+            END AS total_dh
+        FROM customer_orders o
+        JOIN order_lines l ON l.order_id = o.id
+        JOIN products p ON p.sku = l.sku
+        {where}
+        GROUP BY o.id
+        ORDER BY o.id DESC
+    """, params).fetchall()
 
 
 def finish_order(conn, order_id, payload):

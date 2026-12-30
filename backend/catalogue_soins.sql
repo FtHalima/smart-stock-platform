@@ -35,3 +35,20 @@ FROM (
         ('BAUME_CORPS',    'Corps',  200)
 ) AS soin(sku, categorie, format_ml)
 WHERE p.sku = soin.sku;
+
+UPDATE products AS p
+SET prix_dh = tarif.prix_dh
+FROM (
+    VALUES
+        ('SERUM',          362.00),
+        ('CREME',          174.00),
+        ('GEL_NETTOYANT',  184.00),
+        ('EAU_MICELLAIRE',  71.00),
+        ('SOLAIRE_VISAGE', 156.00),
+        ('EAU_THERMAL',     85.00),
+        ('LAIT_CORPS',     118.00),
+        ('GEL_DOUCHE',      69.00),
+        ('BAUME_CORPS',    110.00)
+) AS tarif(sku, prix_dh)
+WHERE p.sku = tarif.sku
+  AND p.prix_dh IS NULL;

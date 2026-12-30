@@ -63,7 +63,16 @@ def endpoint(path, method, allowed=None, max_body=2_200_000):
 
 @endpoint("/produits","GET")
 def products(c, r, u, d):
+
     catalogue_public = []
+
+    fichier_photos = ROOT / "web" / "images" / "produits" / "photos.json"
+    photos_web = json.loads(fichier_photos.read_text(encoding="utf-8-sig"))
+
+    photos_sql = {
+        ligne["sku"]
+        for ligne in c.execute("SELECT sku FROM product_images").fetchall()
+    }
 
     for produit in inventory.catalogue(c):
         stock = produit["stock_disponible"]
@@ -75,12 +84,23 @@ def products(c, r, u, d):
         else:
             disponibilite = "disponible"
 
+        sku = produit["sku"]
+        if sku in photos_sql:
+            image_url = f"/produits/{sku}/photo"
+        elif sku in photos_web:
+            image_url = f"/web/images/produits/{photos_web[sku]}"
+        else:
+            image_url = None
+
         catalogue_public.append({
+
             "sku": produit["sku"],
             "nom": produit["nom"],
             "unite": produit["unite"],
             "categorie": produit["categorie"],
             "format_ml": produit["format_ml"],
+            "prix_dh": produit["prix_dh"],
+            "image_url": image_url,
             "disponibilite": disponibilite,
         })
 
@@ -100,6 +120,8 @@ def creer_produit(conn, request, user, data):
     categorie = string(data, "categorie", 20)
     unite = string(data, "unite", 20)
     format_ml = quantity(data, "format_ml")
+
+    prix_dh = lire_prix(data)
 
     if not re.fullmatch(r"[A-Z0-9][A-Z0-9_-]*", sku):
         raise Problem(422, "Référence invalide. Exemple : MASQUE_VISAGE.")
@@ -131,12 +153,12 @@ def creer_produit(conn, request, user, data):
 
     produit = conn.execute(
         """
-        INSERT INTO products (sku, name, unit, categorie, format_ml)
-        VALUES (%s, %s, %s, %s, %s)
+        INSERT INTO products (sku, name, unit, categorie, format_ml, prix_dh)
+        VALUES (%s, %s, %s, %s, %s, %s)
         ON CONFLICT (sku) DO NOTHING
         RETURNING sku
         """,
-        (sku, nom, unite, categorie, format_ml),
+        (sku, nom, unite, categorie, format_ml, prix_dh),
     ).fetchone()
 
     if produit is None:
@@ -151,6 +173,31 @@ def creer_produit(conn, request, user, data):
         (sku,),
     )
     return {"sku": sku, "nom": nom, "disponibilite": "rupture"}, 201
+def lire_prix(data):
+    prix = string(data, "prix_dh", 11).replace(",", ".")
+    if not re.fullmatch(r"[0-9]{1,8}(?:\.[0-9]{1,2})?", prix):
+        raise Problem(422, "Saisissez un prix positif ou nul avec deux décimales maximum.")
+    return prix
+
+
+@endpoint("/gestion/produits/{sku}/prix", "PATCH", STAFF)
+def modifier_prix(conn, request, user, data):
+    prix = lire_prix(data)
+    produit = conn.execute(
+        """
+        UPDATE products
+        SET prix_dh = %s
+        WHERE sku = %s
+        RETURNING sku, prix_dh::text AS prix_dh
+        """,
+        (prix, request.path_params["sku"]),
+    ).fetchone()
+
+    if produit is None:
+        raise Problem(404, "Produit introuvable.")
+
+    return produit
+
 
 
 @endpoint("/produits/{sku}/parametres", "PATCH", STAFF)
@@ -185,14 +232,33 @@ def signout(c,r,u,d):
 
 @endpoint("/profil","GET",roles)
 def profile(c,r,u,d):
-    return {"identifiant":u["login"],"nom":u["display_name"],"role":u["role"]}
+    return c.execute("""
+        SELECT login AS identifiant, display_name AS nom, role,
+               delivery_address AS adresse, delivery_city AS ville, delivery_phone AS telephone
+        FROM stock_users WHERE login = %s
+    """, (u["login"],)).fetchone()
 
 
 @endpoint("/profil","PATCH",roles)
 def set_profile(c,r,u,d):
     name=string(d,"nom",100)
-    c.execute("UPDATE stock_users SET display_name=%s WHERE login=%s",(name,u["login"]))
-    return {"nom":name}
+    fields = [("adresse", 250), ("ville", 100), ("telephone", 30)]
+    values = []
+    for field, limit in fields:
+        if field not in d:
+            values.append(None)
+        elif d[field] == "":
+            values.append("")
+        else:
+            values.append(string(d, field, limit))
+    c.execute("""
+        UPDATE stock_users SET display_name = %s,
+            delivery_address = COALESCE(%s, delivery_address),
+            delivery_city = COALESCE(%s, delivery_city),
+            delivery_phone = COALESCE(%s, delivery_phone)
+        WHERE login = %s
+    """, (name, *values, u["login"]))
+    return profile(c, r, u, {})
 
 
 @endpoint("/utilisateurs","GET",{"admin"})
