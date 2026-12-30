@@ -1,3 +1,12 @@
+from uuid import uuid4
+
+import base64
+import binascii
+import io
+import re
+
+from PIL import Image, UnidentifiedImageError
+
 import json
 import os
 from pathlib import Path
@@ -6,7 +15,7 @@ from urllib.request import Request, urlopen
 import psycopg
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
-from starlette.responses import FileResponse, JSONResponse
+from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Route, Mount
 from starlette.staticfiles import StaticFiles
 
@@ -14,14 +23,12 @@ from . import analytics, inventory
 from .core import Problem, authorize, database, login, quantity, register, string, token_hash
 
 ROOT = Path(__file__).resolve().parents[1]
-STAFF = {"responsable","admin"}
-DATA = {"analyste","admin"}
-INSIGHTS = STAFF | DATA
-roles = {"client","responsable","analyste","admin"}
+STAFF = DATA = INSIGHTS = frozenset({"admin"})
+roles = {"client", "admin"}
 routes = []
 
 
-def endpoint(path, method, allowed=None):
+def endpoint(path, method, allowed=None, max_body=2_200_000):
     def wrap(fn):
         async def view(request):
             try:
@@ -30,7 +37,7 @@ def endpoint(path, method, allowed=None):
                     body = bytearray()
                     async for chunk in request.stream():
                         body.extend(chunk)
-                        if len(body)>2_200_000:
+                        if len(body) > max_body:
                             raise Problem(413,"Fichier trop volumineux.")
                     if body:
                         data = json.loads(body)
@@ -55,11 +62,98 @@ def endpoint(path, method, allowed=None):
 
 
 @endpoint("/produits","GET")
-def products(c,r,u,d):
+def products(c, r, u, d):
+    catalogue_public = []
+
+    for produit in inventory.catalogue(c):
+        stock = produit["stock_disponible"]
+
+        if stock is None:
+            disponibilite = "inconnu"
+        elif stock <= 0:
+            disponibilite = "rupture"
+        else:
+            disponibilite = "disponible"
+
+        catalogue_public.append({
+            "sku": produit["sku"],
+            "nom": produit["nom"],
+            "unite": produit["unite"],
+            "categorie": produit["categorie"],
+            "format_ml": produit["format_ml"],
+            "disponibilite": disponibilite,
+        })
+
+    return catalogue_public
+
+
+@endpoint("/gestion/produits", "GET", {"admin"})
+def produits_gestion(c, r, u, d):
     return inventory.catalogue(c)
 
 
-@endpoint("/produits/{sku}/parametres","PATCH",STAFF)
+
+@endpoint("/gestion/produits", "POST", {"admin"}, max_body=7_100_000)
+def creer_produit(conn, request, user, data):
+    sku = string(data, "sku", 50).upper()
+    nom = string(data, "nom", 150)
+    categorie = string(data, "categorie", 20)
+    unite = string(data, "unite", 20)
+    format_ml = quantity(data, "format_ml")
+
+    if not re.fullmatch(r"[A-Z0-9][A-Z0-9_-]*", sku):
+        raise Problem(422, "Référence invalide. Exemple : MASQUE_VISAGE.")
+    if categorie not in {"Visage", "Corps"}:
+        raise Problem(422, "Choisissez Visage ou Corps.")
+    if unite not in {"pot", "flacon", "tube"}:
+        raise Problem(422, "Choisissez pot, flacon ou tube.")
+
+    photo = data.get("image_base64")
+    if not isinstance(photo, str) or not photo:
+        raise Problem(422, "Choisissez une photo du produit.")
+    try:
+        contenu = base64.b64decode(photo, validate=True)
+    except (ValueError, binascii.Error):
+        raise Problem(422, "La photo transmise est illisible.") from None
+
+    if len(contenu) > 5 * 1024 * 1024:
+        raise Problem(413, "La photo dépasse 5 Mo.")
+
+    formats = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp"}
+    try:
+        with Image.open(io.BytesIO(contenu)) as image:
+            type_image = formats.get(image.format)
+            if type_image is None:
+                raise Problem(422, "Choisissez une image JPG, PNG ou WebP.")
+            image.verify()
+    except (UnidentifiedImageError, OSError, SyntaxError, Image.DecompressionBombError):
+        raise Problem(422, "La photo est invalide ou trop grande.") from None
+
+    produit = conn.execute(
+        """
+        INSERT INTO products (sku, name, unit, categorie, format_ml)
+        VALUES (%s, %s, %s, %s, %s)
+        ON CONFLICT (sku) DO NOTHING
+        RETURNING sku
+        """,
+        (sku, nom, unite, categorie, format_ml),
+    ).fetchone()
+
+    if produit is None:
+        raise Problem(409, "Cette référence produit existe déjà.")
+
+    conn.execute(
+        "INSERT INTO product_images (sku, content_type, image_data) VALUES (%s, %s, %s)",
+        (sku, type_image, contenu),
+    )
+    conn.execute(
+        "INSERT INTO stock_snapshots (sku, day, quantity) VALUES (%s, CURRENT_DATE, 0)",
+        (sku,),
+    )
+    return {"sku": sku, "nom": nom, "disponibilite": "rupture"}, 201
+
+
+@endpoint("/produits/{sku}/parametres", "PATCH", STAFF)
 def parameters(c,r,u,d):
     lead = quantity(d, "delai_jours")
     safety = quantity(d, "stock_securite", 0)
@@ -118,7 +212,114 @@ def set_role(c,r,u,d):
 
 
 endpoint("/commandes","POST",{"client"})(inventory.create_order)
+
 endpoint("/receptions","POST",STAFF)(inventory.receive)
+
+
+@endpoint("/gestion/commandes-fournisseur", "POST", STAFF)
+def creer_commande_fournisseur(conn, request, user, data):
+    sku = string(data, "sku", 50).upper()
+    fournisseur = string(data, "fournisseur", 150)
+    quantite = quantity(data, "quantite")
+    cle = inventory.request_key(request)
+    gestionnaire = user["login"]
+
+    inventory.lock_products(conn, [sku])
+
+    commande = conn.execute(
+        """
+        INSERT INTO supplier_orders
+            (sku, supplier_name, quantity, created_by, request_id)
+        VALUES (%s, %s, %s, %s, %s)
+        ON CONFLICT (created_by, request_id) DO NOTHING
+        RETURNING id
+        """,
+        (sku, fournisseur, quantite, gestionnaire, cle),
+    ).fetchone()
+
+    if commande:
+        return {"id": commande["id"], "statut": "en attente"}, 201
+
+    # Une même demande peut être renvoyée après une coupure réseau.
+    existante = conn.execute(
+        """
+        SELECT id, sku, supplier_name, quantity, receipt_id
+        FROM supplier_orders
+        WHERE created_by = %s AND request_id = %s
+        """,
+        (gestionnaire, cle),
+    ).fetchone()
+
+    if (existante["sku"], existante["supplier_name"], existante["quantity"]) != (
+        sku, fournisseur, quantite
+    ):
+        raise Problem(409, "Cette clé a déjà servi pour une autre commande.")
+
+    statut = "en attente" if existante["receipt_id"] is None else "réceptionnée"
+    return {"id": existante["id"], "statut": statut}, 200
+
+
+@endpoint("/gestion/commandes-fournisseur", "GET", STAFF)
+def commandes_fournisseur_en_attente(conn, request, user, data):
+    return conn.execute(
+        """
+        SELECT s.id, s.sku, p.name AS produit,
+               s.supplier_name AS fournisseur,
+               s.quantity AS quantite,
+               s.ordered_at::text AS date_commande
+        FROM supplier_orders s
+        JOIN products p ON p.sku = s.sku
+        WHERE s.receipt_id IS NULL
+        ORDER BY s.ordered_at DESC, s.id DESC
+        """
+    ).fetchall()
+
+
+@endpoint("/gestion/commandes-fournisseur/{id:int}/reception", "POST", STAFF)
+def receptionner_commande_fournisseur(conn, request, user, data):
+    commande = conn.execute(
+        """
+        SELECT id, sku, quantity, receipt_id
+        FROM supplier_orders
+        WHERE id = %s
+        FOR UPDATE
+        """,
+        (request.path_params["id"],),
+    ).fetchone()
+
+    if commande is None:
+        raise Problem(404, "Commande fournisseur introuvable.")
+
+    if commande["receipt_id"] is not None:
+        return {
+            "reception_id": commande["receipt_id"],
+            "deja_receptionnee": True,
+        }
+
+    sku = commande["sku"]
+    quantite = commande["quantity"]
+    inventory.lock_products(conn, [sku])
+
+    reception = conn.execute(
+        """
+        INSERT INTO receipts (login, request_id, sku, quantity)
+        VALUES (%s, %s, %s, %s)
+        RETURNING id
+        """,
+        (user["login"], uuid4(), sku, quantite),
+    ).fetchone()
+
+    inventory.adjust_stock(conn, sku, quantite)
+    conn.execute(
+        "UPDATE supplier_orders SET receipt_id = %s WHERE id = %s",
+        (reception["id"], commande["id"]),
+    )
+
+    return {
+        "reception_id": reception["id"],
+        "deja_receptionnee": False,
+    }, 201
+
 
 
 @endpoint("/commandes/miennes","GET",{"client"})
@@ -176,7 +377,24 @@ def explain(c,r,u,d):
         raise Problem(422,"Prévision ou stock indisponible.")
     key=os.getenv("OPENAI_API_KEY")
     if not key:
-        raise Problem(503,"Configurer OPENAI_API_KEY sur le serveur pour activer cette option.")
+        quantite = row["a_commander"]
+        if quantite == 0:
+            recommandation = "Aucun réapprovisionnement recommandé."
+        else:
+            recommandation = f"Quantité à commander : {quantite}."
+
+        return {
+            "source": "calcul",
+            "explication": (
+                f"Explication calculée — {row['nom']}. "
+                f"Demande prévue sur 7 jours : {row['demande_7_jours']}. "
+                f"Demande prévue pendant le délai fournisseur "
+                f"de {row['delai_jours']} jours : {row['demande_delai']}. "
+                f"Stock disponible lors de l’analyse : {row['stock_disponible']}. "
+                f"Stock de sécurité : {row['stock_securite']}. "
+                f"{recommandation}"
+            ),
+        }
     facts={k:row[k] for k in ("delai_jours","stock_disponible","stock_securite","demande_7_jours","demande_delai","a_commander")}
     body={"model":os.getenv("OPENAI_MODEL","gpt-4o-mini"),"messages":[
         {"role":"system","content":"Explique ces indicateurs de stock en français en deux phrases. Utilise uniquement les valeurs calculées. Distingue la semaine et le délai fournisseur."},
@@ -188,9 +406,36 @@ def explain(c,r,u,d):
             message=json.load(reply)["choices"][0]["message"]["content"]
         if not isinstance(message,str) or not message.strip():
             raise ValueError
-    except (OSError,KeyError,IndexError,TypeError,ValueError):
-        raise Problem(502,"Explication externe indisponible.") from None
-    return {"explication":message}
+
+    except (OSError, KeyError, IndexError, TypeError, ValueError):
+        raise Problem(502, "Explication externe indisponible.") from None
+
+    return {"source": "llm", "explication": message}
+
+async def photo_produit(request):
+    sku = request.path_params["sku"]
+
+    def lire_photo():
+        with database() as conn:
+            return conn.execute(
+                "SELECT content_type, image_data FROM product_images WHERE sku = %s",
+                (sku,),
+            ).fetchone()
+
+    photo = await run_in_threadpool(lire_photo)
+
+    if photo is None:
+        return JSONResponse({"erreur": "Photo introuvable."}, status_code=404)
+
+    return Response(
+        content=bytes(photo["image_data"]),
+        media_type=photo["content_type"],
+        headers={"X-Content-Type-Options": "nosniff"},
+    )
+
+
+routes.append(Route("/produits/{sku}/photo", photo_produit, methods=["GET"]))
+
 
 
 async def web(request):

@@ -50,7 +50,7 @@ def main():
     sub.add_parser("init")
     account=sub.add_parser("compte")
     account.add_argument("identifiant")
-    account.add_argument("role",choices=["admin","analyste","responsable","client"])
+    account.add_argument("role", choices=["client", "admin"])
     demo=sub.add_parser("demo")
     demo.add_argument("proprietaire")
     args=parser.parse_args()

@@ -229,3 +229,499 @@ code {
     padding: 12px;
   }
 }
+
+.photo-produit {
+  display: block;
+  width: 100%;
+  height: 200px;
+  object-fit: contain;
+  margin-bottom: 16px;
+  border-radius: 12px;
+  background: #f7f8f5;
+}
+/* Catalogue client : produits visage et corps */
+#grille-produits {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 20px;
+  margin-top: 24px;
+}
+
+#grille-produits .panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 16px;
+  background: #fff;
+  border: 1px solid #dce5df;
+  border-radius: 16px;
+}
+
+/* Le filtre et la recherche masquent les cartes avec l’attribut hidden. */
+#grille-produits .panel[hidden] {
+  display: none;
+}
+
+#grille-produits .photo-produit {
+  order: -1;
+  width: 100%;
+  height: 185px;
+  object-fit: contain;
+  margin: 0 0 4px;
+  background: #f4f7f4;
+  border-radius: 10px;
+}
+
+#grille-produits h2 {
+  margin: 0;
+  color: #193e32;
+  font: 650 1.1rem/1.3 system-ui, sans-serif;
+}
+
+#grille-produits p {
+  margin: 0;
+}
+
+#grille-produits .muted {
+  color: #53675e;
+  font-size: 0.9rem;
+}
+
+#grille-produits form {
+  margin-top: auto;
+  padding-top: 8px;
+  gap: 8px;
+}
+
+#grille-produits input[type="number"] {
+  width: 64px;
+}
+
+#grille-produits button:disabled {
+  background: #e8ece9;
+  color: #526158;
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+@media (max-width: 1000px) {
+  #grille-produits {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  #grille-produits {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+}
+
+@media (max-width: 480px) {
+  #grille-produits {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Connexion et inscription — thème de l'application mobile */
+.auth-bandeau,
+.auth-carte {
+  width: 100%;
+  max-width: 640px;
+  margin-inline: auto;
+  color: #17151a;
+  font-family: "Instrument Sans", system-ui, sans-serif;
+}
+
+.auth-bandeau {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: clamp(22px, 5vw, 40px);
+  background: #e1eda0;
+  border-radius: 0 0 28px 28px;
+}
+
+.auth-marque {
+  margin: 0 0 18px;
+  font-size: 20px;
+}
+
+.auth-accroche {
+  margin: 0;
+  font-size: clamp(26px, 5vw, 40px);
+  line-height: 1.08;
+  letter-spacing: -0.035em;
+}
+
+.auth-photo {
+  width: clamp(78px, 17vw, 112px);
+  aspect-ratio: 112 / 144;
+  flex-shrink: 0;
+  padding: 8px;
+  object-fit: contain;
+  background: white;
+  border-radius: 999px;
+}
+
+.auth-carte {
+  margin-block: 20px;
+  padding: clamp(20px, 4vw, 32px);
+  background: white;
+  border: 1px solid #e6e2dc;
+  border-radius: 20px;
+}
+
+.auth-carte h1 {
+  margin: 0 0 20px;
+  font: 700 28px/1.15 "Instrument Sans", system-ui, sans-serif;
+}
+
+.auth-carte input {
+  width: 100%;
+  padding: 13px 16px;
+  background: #f8f3ea;
+  color: #17151a;
+  border: 1px solid #e6e2dc;
+  border-radius: 16px;
+}
+
+.auth-carte input:focus-visible {
+  outline: 2px solid #17151a;
+  outline-offset: 2px;
+}
+
+.auth-carte button {
+  padding: 12px 18px;
+  border-radius: 16px;
+  font-weight: 600;
+}
+
+.auth-carte form button {
+  width: 100%;
+  background: #17151a;
+  color: white;
+}
+
+.auth-carte #swap {
+  margin-top: 12px;
+  background: #f8f3ea;
+  color: #17151a;
+}
+
+/* Thème web StockCosmétiques — couleurs de l'application mobile */
+:root {
+  --stock-encre: #17151a;
+  --stock-texte: #57535e;
+  --stock-beige: #f8f3ea;
+  --stock-trait: #e6e2dc;
+  --stock-lime: #e1eda0;
+  --stock-lilas: #d5c8ff;
+  --stock-ciel: #bfe0fa;
+  --stock-peche: #ffe0cc;
+  --stock-police: "Instrument Sans", system-ui, sans-serif;
+}
+
+body {
+  background: var(--stock-beige);
+  color: var(--stock-encre);
+  font-family: var(--stock-police);
+}
+
+/* Navigation commune aux visiteurs, clients et gestionnaires */
+header {
+  background: white;
+  border-bottom: 1px solid var(--stock-trait);
+  gap: 16px;
+}
+
+.brand {
+  color: var(--stock-encre);
+  font: 700 22px/1.2 var(--stock-police);
+  letter-spacing: -0.6px;
+}
+
+.brand span {
+  display: inline-grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border-radius: 12px;
+  background: var(--stock-lime);
+  color: var(--stock-encre);
+}
+
+nav {
+  gap: 4px;
+}
+
+nav a {
+  padding: 8px 12px;
+  border-radius: 999px;
+  color: var(--stock-texte);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+nav a:hover,
+nav a[aria-current] {
+  background: var(--stock-lime);
+  color: var(--stock-encre);
+  text-decoration: none;
+}
+
+/* Titres, cartes et actions */
+h1, h2, h3 {
+  color: var(--stock-encre);
+  font-family: var(--stock-police);
+}
+
+h1 {
+  font-size: clamp(30px, 4vw, 42px);
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  margin-bottom: 22px;
+}
+
+h2 {
+  font-size: clamp(20px, 2.4vw, 25px);
+  letter-spacing: -0.025em;
+}
+
+.panel, .stat {
+  min-width: 0;
+  background: white;
+  border: 1px solid var(--stock-trait);
+  border-radius: 24px;
+  padding: clamp(16px, 2vw, 24px);
+}
+
+button, .action {
+  background: var(--stock-encre);
+  color: white;
+  border-radius: 16px;
+  padding: 10px 16px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+a.action {
+  display: inline-block;
+  text-align: center;
+  text-decoration: none;
+}
+
+button.alt, #logout {
+  background: white;
+  color: var(--stock-encre);
+  border: 1px solid var(--stock-trait);
+}
+
+button:not(:disabled):hover, a.action:hover {
+  box-shadow: inset 0 0 0 2px #88838c;
+}
+
+button:disabled, #grille-produits button:disabled {
+  background: #eeeae5;
+  color: #67636a;
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+:where(a, button, input, select, textarea, summary):focus-visible {
+  outline: 3px solid var(--stock-encre);
+  outline-offset: 3px;
+}
+
+/* Formulaires : dépôt, réception, profil, utilisateurs et données */
+input, select, textarea {
+  font-family: inherit;
+  color: var(--stock-encre);
+  background: var(--stock-beige);
+  border: 1px solid var(--stock-trait);
+  border-radius: 16px;
+  padding: 10px 14px;
+}
+
+label, summary {
+  color: var(--stock-encre);
+  font-weight: 600;
+}
+
+summary {
+  cursor: pointer;
+}
+
+.muted, small, #grille-produits .muted {
+  color: var(--stock-texte);
+}
+
+/* Catalogue : la photo reste entière et la recherche est facile à repérer */
+#recherche-produit, #filtre-categorie {
+  width: min(100%, 400px);
+  margin: 4px 0 14px;
+  border-radius: 999px;
+  background: white;
+}
+
+#grille-produits .panel {
+  padding: 14px;
+  border: 1px solid var(--stock-trait);
+  border-radius: 24px;
+}
+
+#grille-produits .photo-produit {
+  height: clamp(145px, 16vw, 215px);
+  padding: 8px;
+  object-fit: contain;
+  border-radius: 16px;
+  background: var(--stock-beige);
+}
+
+#grille-produits h2 {
+  color: var(--stock-encre);
+  font-family: var(--stock-police);
+  font-size: 18px;
+}
+
+#grille-produits .action {
+  margin-top: auto;
+}
+
+#grille-produits .panel[hidden] {
+  display: none;
+}
+
+/* Tableaux : commandes, stock, livraisons et utilisateurs */
+.scroller {
+  max-width: 100%;
+  border: 1px solid var(--stock-trait);
+  border-radius: 16px;
+  background: white;
+  overflow-x: auto;
+}
+
+th {
+  color: var(--stock-encre);
+  background: var(--stock-lime);
+  font-weight: 700;
+}
+
+th, td {
+  padding: 12px 14px;
+  border-bottom-color: var(--stock-trait);
+}
+
+tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+td {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Statistiques et prévisions */
+.metrics .stat:nth-child(3n + 1) { background: var(--stock-lime); }
+.metrics .stat:nth-child(3n + 2) { background: var(--stock-lilas); }
+.metrics .stat:nth-child(3n)     { background: var(--stock-ciel); }
+
+.stat strong {
+  color: var(--stock-encre);
+  font: 700 32px/1.15 var(--stock-police);
+}
+
+.bars div {
+  background: var(--stock-lilas);
+  color: var(--stock-encre);
+  border-radius: 8px;
+}
+
+.notice, #message {
+  background: var(--stock-lime);
+  color: var(--stock-encre);
+  border-radius: 14px;
+}
+
+#message.err {
+  background: var(--stock-peche);
+  color: #642c19;
+}
+
+/* Petit écran : navigation lisible et formulaires faciles à utiliser */
+@media (max-width: 660px) {
+  header {
+    padding: 12px 16px;
+    justify-content: space-between;
+  }
+
+  nav {
+    order: 3;
+    flex-basis: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding: 2px 2px 6px;
+  }
+
+  nav a {
+    flex-shrink: 0;
+  }
+
+  main {
+    padding-inline: 16px;
+  }
+
+  .panel form:not(.stack) {
+    align-items: stretch;
+  }
+
+  #grille-produits {
+    gap: 12px;
+  }
+}
+
+.outils-catalogue {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  max-width: 816px;
+  margin-bottom: 16px;
+}
+
+.outils-catalogue #filtre-categorie,
+.outils-catalogue #recherche-produit {
+  width: 100%;
+  height: 46px;
+  margin: 6px 0 0;
+}
+
+.select-categorie {
+  position: relative;
+}
+
+.select-categorie select {
+  appearance: none;
+  padding-right: 38px;
+}
+
+.select-categorie::after {
+  content: "";
+  position: absolute;
+  right: 16px;
+  bottom: 20px;
+  width: 7px;
+  height: 7px;
+  border: solid #17151a;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+
+@media (max-width: 520px) {
+  .outils-catalogue {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+}

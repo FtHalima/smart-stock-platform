@@ -4,7 +4,8 @@ from .core import Problem, quantity, request_key, string
 def catalogue(conn):
     return conn.execute("""
         SELECT p.sku, p.name AS nom, p.unit AS unite, a.quantity AS stock_disponible,
-               p.lead_days AS delai_jours, p.safety_stock AS stock_securite
+               p.lead_days AS delai_jours, p.safety_stock AS stock_securite,
+               p.categorie, p.format_ml
         FROM products p LEFT JOIN available_stock a USING(sku) ORDER BY p.sku
     """).fetchall()
 
@@ -51,7 +52,7 @@ def create_order(conn, req, user, payload):
     available = {x["sku"]:x["quantity"] for x in rows}
     for sku, qty in items.items():
         if qty > available.get(sku, 0):
-            raise Problem(409, f"Stock disponible insuffisant pour {sku}.")
+           raise Problem(409, "La quantité demandée est indisponible. Veuillez la réduire.")
         conn.execute("INSERT INTO order_lines VALUES (%s,%s,%s)", (row["id"],sku,qty))
     return {"id":row["id"],"statut":"confirmée"}, 201
 

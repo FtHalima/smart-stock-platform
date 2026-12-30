@@ -122,7 +122,7 @@ async function render() {
   const version = ++generation;
   const current = () => version === generation;
   const l = links();
-  let route = location.hash.slice(1) || "catalogue";
+  let route = location.hash.slice(1).split("?")[0] || "catalogue";
   if (!Object.hasOwn(l, route)) route = me ? "catalogue" : "connexion";
   $("nav").innerHTML = Object.entries(l)
     .map(
@@ -152,8 +152,19 @@ const screens = {};
 screens.connexion = async () => {
   function show(newAccount) {
     out.innerHTML =
+
+            `<section class="auth-bandeau" aria-label="StockCosmétiques">
+         <div>
+           <p class="auth-marque"><strong>Stock</strong>Cosmétiques</p>
+           <p class="auth-accroche"><strong>Ta beauté,</strong><br>toujours en stock.</p>
+         </div>
+         <img class="auth-photo" src="/web/images/produits/serum-vitamine-c.jpg"
+              alt="Flacon de sérum vitamine C">
+       </section>` +
+      '<div class="panel auth-carte">' +
       title(newAccount ? "Créer un compte client" : "Connexion") +
-      '<div class="panel"><form class="stack" id="account">' +
+      '<form class="stack" id="account">' +
+
       (newAccount ? field("nom", "Nom affiché") : "") +
       field("identifiant", "Identifiant") +
       field("mot_de_passe", "Mot de passe (8 caractères minimum)", "password") +
@@ -187,38 +198,123 @@ screens.profil = async () => {
   });
 };
 screens.catalogue = async (current) => {
-  const products = await api("/produits");
+    const [products, photos] = await Promise.all([
+    api("/produits"),
+    fetch("/web/images/produits/photos.json")
+      .then((response) => response.ok ? response.json() : {})
+      .catch(() => ({})),
+  ]);
   if (!current()) return;
-  out.innerHTML =
-    title("Catalogue de la boutique") +
-    '<p class="muted">Soins disponibles dans notre dépôt de cosmétiques.</p><div class="grid">' +
-    products
-      .map(
-        (p, i) =>
-          '<article class="panel"><small>' +
-          esc(p.sku) +
-          "</small><h2>" +
-          esc(p.nom) +
-          "</h2><p>" +
-          esc(
-            p.stock_disponible === null
-              ? "Stock à vérifier"
-              : p.stock_disponible === 0
-                ? "En rupture"
-                : p.stock_disponible + " " + p.unite + "(s) disponibles",
-          ) +
-          "</p>" +
-          (me?.role === "client" && p.stock_disponible > 0
-            ? '<form id="buy' +
-              i +
-              '"><label>Quantité<input name="qty" type="number" min="1" max="' +
-              p.stock_disponible +
-              '" value="1" required></label><button>Commander</button></form>'
-            : "") +
-          "</article>",
-      )
-      .join("") +
-    "</div>";
+    const cartes = products.map((p, i) => {
+    let action = "";
+
+    if (p.disponibilite === "rupture") {
+      const actionRupture = me?.role === "admin"
+
+        ? `<a class="action" href="#operations?sku=${encodeURIComponent(p.sku)}">Réapprovisionner au dépôt</a>`
+
+        : '<button type="button" disabled>Commander</button>';
+
+      action = `
+        <p>Rupture de stock</p>
+        ${actionRupture}`;
+
+    } else if (p.disponibilite !== "disponible") {
+      action = `
+        <p>Disponibilité à vérifier</p>
+        <button type="button" disabled>Commander</button>`;
+    } else if (me?.role === "client") {
+      action = `
+        <form id="buy${i}">
+          <label>Quantité
+            <input name="qty" type="number" min="1" step="1" value="1" required>
+          </label>
+          <button type="submit">Commander</button>
+        </form>`;
+    } else if (!me) {
+      action = `<a href="#connexion">Se connecter pour commander</a>`;
+    }
+
+    return `
+     <article class="panel" data-categorie="${esc(p.categorie || "")}">
+        <h2>${esc(p.nom)}</h2>
+
+        <img
+          class="photo-produit"
+          src="${photos[p.sku]
+            ? `/web/images/produits/${encodeURIComponent(photos[p.sku])}`
+            : `/produits/${encodeURIComponent(p.sku)}/photo`}"
+          alt="${esc(p.nom)}"
+          loading="lazy"
+        >
+
+        <p class="muted">${[
+          p.categorie,
+          p.format_ml ? `${p.format_ml} ml` : "",
+        ].filter(Boolean).map(esc).join(" · ")}</p>
+        ${action}
+      </article>`;
+  });
+
+    out.innerHTML =
+    title(me?.role === "admin" ? "Catalogue des produits" : "Prends soin de ta peau") +
+
+
+    `<div class="outils-catalogue">
+  <div>
+    <label for="filtre-categorie">Catégorie des produits</label>
+    <div class="select-categorie">
+      <select id="filtre-categorie">
+        <option value="">Tous les produits</option>
+        <option value="Visage">Visage</option>
+        <option value="Corps">Corps</option>
+      </select>
+    </div>
+  </div>
+
+  <div>
+    <label for="recherche-produit">Rechercher un produit</label>
+
+    <input id="recherche-produit" type="search" placeholder="Ex. : sérum, crème, gel">
+  </div>
+</div>
+<div class="grid" id="grille-produits">${cartes.join("")}</div>`;
+
+
+  const filtreCategorie = document.getElementById("filtre-categorie");
+  const fichesProduits = document.querySelectorAll(
+    "#grille-produits [data-categorie]"
+  );
+
+  const rechercheProduit = document.getElementById("recherche-produit");
+  const messageVide = document.createElement("p");
+  messageVide.textContent = "Aucun produit ne correspond à votre recherche.";
+  messageVide.setAttribute("role", "status");
+  messageVide.hidden = true;
+  document.getElementById("grille-produits").after(messageVide);
+
+  function normaliser(texte) {
+    return texte.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+  }
+
+  function filtrerProduits() {
+    const categorie = filtreCategorie.value;
+    const recherche = normaliser(rechercheProduit.value);
+    let nombreVisible = 0;
+
+    for (const fiche of fichesProduits) {
+      const nom = normaliser(fiche.querySelector("h2").textContent);
+      const bonneCategorie = !categorie || fiche.dataset.categorie === categorie;
+      fiche.hidden = !(bonneCategorie && nom.includes(recherche));
+      if (!fiche.hidden) nombreVisible++;
+    }
+
+    messageVide.hidden = nombreVisible > 0;
+  }
+
+  filtreCategorie.addEventListener("change", filtrerProduits);
+  rechercheProduit.addEventListener("input", filtrerProduits);
+  filtrerProduits();
   products.forEach((p, i) => {
     if (!$("buy" + i)) return;
     let key = "",
@@ -259,10 +355,26 @@ function orderTable(rows) {
     : "<p>Aucune commande.</p>";
 }
 screens.operations = async (current) => {
-  const [ps, orders] = await Promise.all([api("/produits"), api("/commandes")]);
+
+  const [ps, orders, commandesFournisseur] = await Promise.all([
+    api("/gestion/produits"),
+    api("/commandes"),
+    api("/gestion/commandes-fournisseur"),
+  ]);
+
   if (!current()) return;
   out.innerHTML =
-    title("Opérations du dépôt") +
+        title("Opérations du dépôt") +
+    '<section class="panel"><h2>Stock disponible à la vente</h2>' +
+    table(
+      ["Produit", "Quantité disponible", "Unité"],
+      ps.map((p) => [
+        p.nom,
+        p.stock_disponible ?? "À vérifier",
+        p.unite,
+      ]),
+    ) +
+    "</section>" +
     '<section class="panel"><h2>Réception fournisseur</h2><form id="receipt"><label>Produit<select name="sku">' +
     ps
       .map(
@@ -279,7 +391,166 @@ screens.operations = async (current) => {
     '</select></label><label>Décision<select name="statut"><option>expédiée</option><option>annulée</option></select></label><button>Appliquer</button></form></section>';
   let key = "",
     previous = "";
-  form("receipt", async (d) => {
+
+  
+  out.insertAdjacentHTML("afterbegin", `
+
+    <section class="panel">
+      <h2>Ajouter un produit</h2>
+      <form id="ajout-produit" class="stack">
+        <label>Référence
+          <input name="sku" placeholder="MASQUE_VISAGE" maxlength="50"
+                 pattern="[A-Za-z0-9][A-Za-z0-9_\\-]*" required>
+        </label>
+        <label>Nom du produit
+          <input name="nom" placeholder="Masque hydratant visage" maxlength="150" required>
+        </label>
+        <label>Catégorie
+          <select name="categorie">
+            <option>Visage</option>
+            <option>Corps</option>
+          </select>
+        </label>
+        <label>Format en ml
+          <input name="format_ml" type="number" min="1" step="1" placeholder="75" required>
+        </label>
+        <label>Unité de vente
+          <select name="unite">
+            <option>pot</option>
+            <option>flacon</option>
+            <option>tube</option>
+          </select>
+        </label>
+        <label>Photo du produit · JPG, PNG ou WebP · 5 Mo maximum
+          <input name="photo" type="file" accept="image/jpeg,image/png,image/webp" required>
+        </label>
+        <button type="submit">Enregistrer le produit</button>
+      </form>
+    </section>
+  `);
+
+  form("ajout-produit", async (d) => {
+    const photo = d.photo;
+    if (!(photo instanceof File) || photo.size === 0) {
+      throw Error("Choisissez une photo du produit.");
+    }
+    if (photo.size > 5 * 1024 * 1024) {
+      throw Error("La photo dépasse 5 Mo.");
+    }
+
+    const imageBase64 = await new Promise((resolve, reject) => {
+      const lecteur = new FileReader();
+      lecteur.onload = () => resolve(lecteur.result.split(",")[1]);
+      lecteur.onerror = () => reject(Error("Impossible de lire la photo."));
+      lecteur.readAsDataURL(photo);
+    });
+
+    const produit = await api("/gestion/produits", "POST", {
+      sku: d.sku.trim().toUpperCase(),
+      nom: d.nom.trim(),
+      categorie: d.categorie,
+      format_ml: Number(d.format_ml),
+      unite: d.unite,
+      image_base64: imageBase64,
+    });
+
+    await render();
+    tell(`Produit ${produit.sku} enregistré. Stock initial : 0.`);
+  });
+
+  const parametresDepot = new URLSearchParams(location.hash.split("?")[1] || "");
+  const skuChoisi = parametresDepot.get("sku");
+
+  const optionsProduits = ps.map((p) =>
+    `<option value="${esc(p.sku)}"${p.sku === skuChoisi ? " selected" : ""}>
+       ${esc(p.nom)}
+     </option>`
+  ).join("");
+
+  const tableauFournisseur = commandesFournisseur.length
+    ? table(
+        ["N°", "Produit", "Fournisseur", "Quantité attendue"],
+        commandesFournisseur.map((c) => [
+          c.id, c.produit, c.fournisseur, c.quantite,
+        ])
+      )
+    : "<p>Aucune commande fournisseur en attente.</p>";
+
+  out.insertAdjacentHTML("afterbegin", `
+    <section class="panel">
+      <h2>Commander au fournisseur</h2>
+      <form id="commande-fournisseur" class="stack">
+        <label>Produit
+          <select name="sku" required>${optionsProduits}</select>
+        </label>
+        <label>Nom du fournisseur
+          <input name="fournisseur" maxlength="150" required>
+        </label>
+        <label>Quantité à commander
+          <input name="quantite" type="number" min="1" step="1" required>
+        </label>
+        <button type="submit">Enregistrer la commande fournisseur</button>
+      </form>
+    </section>
+    <section class="panel">
+      <h2>Commandes fournisseur en attente</h2>
+      <div id="commandes-en-attente">${tableauFournisseur}</div>
+    </section>
+  `);
+  const tableauAttente = document.querySelector("#commandes-en-attente table");
+
+  if (tableauAttente) {
+    const entete = document.createElement("th");
+    entete.textContent = "Livraison";
+    tableauAttente.tHead.rows[0].append(entete);
+
+    Array.from(tableauAttente.tBodies[0].rows).forEach((ligne, index) => {
+      const commande = commandesFournisseur[index];
+      const bouton = document.createElement("button");
+      bouton.type = "button";
+      bouton.textContent = "Réceptionner";
+      ligne.insertCell().append(bouton);
+
+      bouton.onclick = handle(bouton, async () => {
+        const resultat = await api(
+          `/gestion/commandes-fournisseur/${commande.id}/reception`,
+          "POST",
+          {}
+        );
+
+        await render();
+        tell(resultat.deja_receptionnee
+          ? `La commande n° ${commande.id} avait déjà été réceptionnée.`
+          : `Réception enregistrée : ${commande.quantite} unité(s) de ${commande.produit}.`);
+      });
+    });
+  }
+
+  let derniereDemande = "";
+  let cleFournisseur = "";
+
+  form("commande-fournisseur", async (d) => {
+    const demande = {
+      sku: d.sku,
+      fournisseur: d.fournisseur.trim(),
+      quantite: Number(d.quantite),
+    };
+
+    const signature = JSON.stringify(demande);
+    if (signature !== derniereDemande) {
+      cleFournisseur = crypto.randomUUID();
+      derniereDemande = signature;
+    }
+
+    const commande = await api(
+      "/gestion/commandes-fournisseur", "POST", demande, cleFournisseur
+    );
+
+    await render();
+    tell(`Commande fournisseur n° ${commande.id} enregistrée, en attente de livraison.`);
+  });
+
+form("receipt", async (d) => {
     const sig = JSON.stringify(d);
     if (previous !== sig) {
       key = crypto.randomUUID();
@@ -340,7 +611,11 @@ screens.equipe = async (current) => {
     title("Utilisateurs") +
     table(
       ["Identifiant", "Nom", "Rôle"],
-      users.map((u) => [u.identifiant, u.nom, u.role]),
+            users.map((u) => [
+        u.identifiant,
+        u.nom,
+        { client: "Client", admin: "Gestionnaire" }[u.role] ?? u.role,
+      ]),
     ) +
     '<section class="panel"><form id="roles"><label>Compte<select name="login">' +
     users
@@ -348,9 +623,8 @@ screens.equipe = async (current) => {
       .map((u) => "<option>" + esc(u.identifiant) + "</option>")
       .join("") +
     '</select></label><label>Rôle<select name="role">' +
-    ["client", "responsable", "analyste", "admin"]
-      .map((x) => "<option>" + x + "</option>")
-      .join("") +
+        '<option value="client">Client</option>' +
+    '<option value="admin">Gestionnaire</option>' +
     "</select></label><button>Attribuer le rôle</button></form></section>";
   form("roles", async (d) => {
     if (!d.login) throw Error("Choisir un compte.");
@@ -583,7 +857,18 @@ screens.donnees = async (current) => {
   await explore();
 };
 screens.previsions = async (current) => {
-  const analysis = await api("/previsions");
+
+    const [analysis, commandesEnAttente] = await Promise.all([
+    api("/previsions"),
+    api("/gestion/commandes-fournisseur"),
+  ]);
+
+  const unitesAttendues = new Map();
+  for (const commande of commandesEnAttente) {
+    const total = unitesAttendues.get(commande.sku) || 0;
+    unitesAttendues.set(commande.sku, total + commande.quantite);
+  }
+
   if (!current()) return;
   const ps = analysis.produits;
   out.innerHTML =
@@ -601,7 +886,7 @@ screens.previsions = async (current) => {
     ) +
     metric(
       ps.reduce((s, x) => s + (x.a_commander || 0), 0),
-      "Unités à commander",
+            "Besoin total estimé lors de l’analyse",
     ) +
     '</div><div class="grid">' +
     ps
@@ -612,6 +897,9 @@ screens.previsions = async (current) => {
           "</small><h2>" +
           esc(p.nom) +
           "</h2>" +
+          "<p>En attente de livraison actuellement : <strong>" +
+          (unitesAttendues.get(p.sku) || 0) +
+          " unité(s)</strong></p>" +
           (p.modele
             ? "<p>Disponible : " +
               esc(p.stock_disponible) +
@@ -626,7 +914,7 @@ screens.previsions = async (current) => {
               "</p><strong>" +
               (p.a_commander === null
                 ? "Relevé de stock requis"
-                : p.a_commander + " unités à commander") +
+                 : "Besoin estimé lors de l’analyse : " + p.a_commander + " unité(s)") +
               "</strong><p>MAE : " +
               p.modele.mae +
               " · Référence : " +
