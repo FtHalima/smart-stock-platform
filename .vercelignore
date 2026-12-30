@@ -1,0 +1,11 @@
+.venv/
+.sf/
+analytics_ui/
+mobile/
+notebooks/
+docs/
+tests/
+data/
+**/__pycache__/
+*.dump
+.env*
