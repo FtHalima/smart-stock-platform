@@ -55,10 +55,11 @@ class PlatformTest(unittest.TestCase):
             schema=(Path(__file__).resolve().parents[1]/"backend/schema.sql").read_text(encoding="utf8")
             db.execute(schema)
             db.execute(schema)
-            for role in ["client","responsable","admin","analyste"]:
+            for role in ["client", "admin"]:
                 register(db,{"identifiant":role,"nom":role,"mot_de_passe":"mot-de-test-uniquement"},role)
-            seed(db,"analyste")
-        for role in ["client","responsable","admin","analyste"]:
+            seed(db,"admin")
+            db.execute("UPDATE products SET prix_dh = 362 WHERE sku = 'SERUM'")
+        for role in ["client", "admin"]:
             cls.tokens[role]=call("/connexion","POST",{"identifiant":role,"mot_de_passe":"mot-de-test-uniquement"})[1]["token"]
 
     def test_visibilite_stock_par_role(self):
@@ -117,9 +118,26 @@ class PlatformTest(unittest.TestCase):
         self.assertEqual(call("/commandes/"+str(order["id"]),"PATCH",{"statut":"expédiée"},staff)[0],200)
         self.assertEqual(stock(),9)
 
+    def test_delivery_snapshot(self):
+        client = self.tokens["client"]
+        livraison = {"adresse": "12 rue de test", "ville": "Rabat", "telephone": "0600000000"}
+        self.assertEqual(call("/profil", "PATCH", {"nom": "Client", **livraison}, client)[0], 200)
+        self.assertEqual(call("/profil", token=client)[1]["telephone"], livraison["telephone"])
+        key = uuid4()
+        payload = {"lignes": [{"sku": "SERUM", "quantite": 1}], "livraison": livraison}
+        status, order = call("/commandes", "POST", payload, client, key)
+        self.assertEqual(status, 201)
+        self.assertEqual(call("/commandes", "POST", payload, client, key), (200, order))
+        autre = dict(livraison, ville="Fès")
+        self.assertEqual(call("/commandes", "POST", dict(payload, livraison=autre), client, key)[0], 409)
+        self.assertEqual(call("/profil", "PATCH", {"nom": "Client", **autre}, client)[0], 200)
+        commandes = call("/commandes/miennes", token=client)[1]
+        historique = next(c for c in commandes if c["id"] == order["id"])
+        self.assertEqual({k: historique[k] for k in livraison}, livraison)
+
     def test_concurrent_checkout(self):
         with database() as db:
-            db.execute("INSERT INTO products(sku,name,unit) VALUES('UNIQUE','Édition test','pièce')")
+            db.execute("INSERT INTO products(sku,prix_dh,name,unit) VALUES('UNIQUE',100,'Édition test','pièce')")
             db.execute("INSERT INTO stock_snapshots VALUES('UNIQUE',CURRENT_DATE,1)")
         gate=threading.Barrier(2)
         def checkout(_):
@@ -130,7 +148,7 @@ class PlatformTest(unittest.TestCase):
             self.assertEqual(sorted(pool.map(checkout,range(2))),[201,409])
 
     def test_insights_and_quality(self):
-        analyst=self.tokens["analyste"]
+        analyst=self.tokens["admin"]
         self.assertEqual(call("/previsions",token=self.tokens["client"])[0],403)
         result=call("/previsions",token=analyst)[1]
         serum=next(p for p in result["produits"] if p["sku"]=="SERUM")
@@ -190,7 +208,7 @@ class PlatformTest(unittest.TestCase):
         path = "/produits/CREME/parametres"
         settings = {"delai_jours": 10, "stock_securite": 4}
         self.assertEqual(call(path, "PATCH", settings, self.tokens["client"])[0], 403)
-        self.assertEqual(call(path, "PATCH", settings, self.tokens["responsable"])[0], 200)
-        item = next(p for p in call("/produits")[1] if p["sku"] == "CREME")
+        self.assertEqual(call(path, "PATCH", settings, self.tokens["admin"])[0], 200)
+        item = next(p for p in call("/gestion/produits", token=self.tokens["admin"])[1] if p["sku"] == "CREME")
         self.assertEqual((item["delai_jours"], item["stock_securite"]), (10, 4))
 

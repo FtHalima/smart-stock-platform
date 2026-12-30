@@ -381,22 +381,19 @@ screens.profil = async (current) => {
   });
 };
 screens.catalogue = async (current) => {
-    const [products, photos] = await Promise.all([
-    api("/produits"),
-    fetch("/web/images/produits/photos.json")
-      .then((response) => response.ok ? response.json() : {})
-      .catch(() => ({})),
-  ]);
+  const products = await api("/produits");
   if (!current()) return;
     const cartes = products.map((p, i) => {
     let action = "";
+    const commandeIndisponible = me?.role === "client"
+      ? "" : '<button type="button" disabled>Commander</button>';
 
     if (p.disponibilite === "rupture") {
       const actionRupture = me?.role === "admin"
 
         ? `<a class="action" href="#operations?sku=${encodeURIComponent(p.sku)}">Réapprovisionner au dépôt</a>`
 
-        : '<button type="button" disabled>Commander</button>';
+        : commandeIndisponible;
 
       action = `
         <p>Rupture de stock</p>
@@ -405,7 +402,7 @@ screens.catalogue = async (current) => {
     } else if (p.disponibilite !== "disponible") {
       action = `
         <p>Disponibilité à vérifier</p>
-        <button type="button" disabled>Commander</button>`;
+        ${commandeIndisponible}`;
     } else if (me?.role === "client") {
       action = `
         <form id="buy${i}">
@@ -415,8 +412,7 @@ screens.catalogue = async (current) => {
   		<input id="qty-${i}" name="qty" type="number" min="1" 				step="1" value="1" required>
   		<button type="button" data-pas="1" aria-label="Augmenter la 		quantité">+</button>
 	 </div>
-          <button type="submit">Commander</button>
-          <button class="alt" type="button" id="ajouter-panier-${i}">
+          <button type="submit" id="ajouter-panier-${i}">
             Ajouter au panier
           </button>
         </form>`;
@@ -428,14 +424,8 @@ screens.catalogue = async (current) => {
      <article class="panel" data-categorie="${esc(p.categorie || "")}">
         
 
-        <img
-          class="photo-produit"
-          src="${photos[p.sku]
-            ? `/web/images/produits/${encodeURIComponent(photos[p.sku])}`
-            : `/produits/${encodeURIComponent(p.sku)}/photo`}"
-          alt="${esc(p.nom)}"
-          loading="lazy"
-        >
+        ${p.image_url ? `<img class="photo-produit" src="${esc(p.image_url)}"
+          alt="${esc(p.nom)}" loading="lazy">` : ""}
 
         <p class="muted">${[
           p.categorie,
@@ -528,11 +518,8 @@ screens.catalogue = async (current) => {
    			 }
  		 });
 	});
-    tap(`ajouter-panier-${i}`, () => {
-      const formulaire = $("buy" + i);
-      if (!formulaire.reportValidity()) return;
-
-      const quantite = Number(formulaire.elements.qty.value);
+    form("buy" + i, (d) => {
+      const quantite = Number(d.qty);
       const lignes = lirePanier();
       const existante = lignes.find((ligne) => ligne.sku === p.sku);
       const total = (existante?.quantite ?? 0) + quantite;
@@ -549,23 +536,6 @@ screens.catalogue = async (current) => {
 
       enregistrerPanier(lignes);
       tell(`${p.nom} ajouté au panier. Quantité dans le panier : ${total}.`);
-    });
-    let key = "",
-      last = 0;
-    form("buy" + i, async (d) => {
-      const qty = Number(d.qty);
-      if (qty !== last) {
-        key = crypto.randomUUID();
-        last = qty;
-      }
-      const r = await api(
-        "/commandes",
-        "POST",
-        { lignes: [{ sku: p.sku, quantite: qty }] },
-        key,
-      );
-      await render();
-      tell("Commande n° " + r.id + " confirmée.");
     });
   });
 };
@@ -707,8 +677,16 @@ screens.panier = async (current) => {
     });
 
     tap(`retirer-${i}`, async () => {
+      const saisie = new FormData(formulaire);
       enregistrerPanier(lirePanier().filter((item) => item.sku !== ligne.sku));
       await render();
+      const panier = $("validation-panier");
+      if (panier) {
+        for (const [nom, valeur] of saisie) {
+          const champ = panier.elements.namedItem(nom);
+          if (champ) champ.value = valeur;
+        }
+      }
     });
   });
 

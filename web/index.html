@@ -21,5 +21,21 @@
         Chargement du catalogue…
       </section>
     </main>
+<div id="chat-widget" hidden>
+  <section id="chat-fenetre" aria-label="Assistant produits" hidden>
+    <button id="chat-fermer" type="button" aria-label="Fermer la discussion">×</button>
+    <div id="chat-contenu"></div>
+  </section>
+
+  <button id="chat-bulle" type="button"
+          aria-label="Ouvrir la discussion"
+          aria-controls="chat-fenetre" aria-expanded="false">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none"
+         stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+      <path d="M20 11.5a8 8 0 0 1-8 8H8l-5 2 1.5-5A8 8 0 1 1 20 11.5Z"/>
+      <path d="M8 10h8M8 14h5" stroke-linecap="round"/>
+    </svg>
+  </button>
+</div>
   </body>
 </html>
