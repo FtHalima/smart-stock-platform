@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.py[cod]
+.sf/
+.env
+.pytest_cache/
+.ipynb_checkpoints/
+mobile/.dart_tool/
+mobile/build/
+mobile/android/local.properties
+mobile/android/.gradle/
+
