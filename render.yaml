@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: smart-stock-platform
+    runtime: python
+    plan: free
+    region: frankfurt
+    branch: recette-utilisateurs
+    buildCommand: python -m pip install -r backend/requirements.txt
+    startCommand: python -m backend.manage init && python -m uvicorn backend.app:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /produits
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+      - key: STOCK_DATABASE_URL
+        fromDatabase:
+          name: smart-stock-db
+          property: connectionString
+
+databases:
+  - name: smart-stock-db
+    databaseName: smart_stock
+    plan: free
+    region: frankfurt
+    postgresMajorVersion: "17"

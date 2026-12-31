@@ -30,6 +30,11 @@ ALTER TABLE customer_orders ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAUL
     CHECK (status IN ('confirmée','expédiée','annulée'));
 ALTER TABLE products ADD COLUMN IF NOT EXISTS lead_days integer NOT NULL DEFAULT 7 CHECK (lead_days BETWEEN 1 AND 90);
 ALTER TABLE products ADD COLUMN IF NOT EXISTS safety_stock integer NOT NULL DEFAULT 2 CHECK (safety_stock >= 0);
+ALTER TABLE products
+    ADD COLUMN IF NOT EXISTS categorie TEXT
+        CHECK (categorie IN ('Visage', 'Corps')),
+    ADD COLUMN IF NOT EXISTS format_ml INTEGER
+        CHECK (format_ml > 0);
 ALTER TABLE customer_orders ADD COLUMN IF NOT EXISTS closed_at timestamptz;
 
 CREATE TABLE IF NOT EXISTS stock_users (
@@ -82,3 +87,41 @@ SELECT
     GREATEST(0, s.quantity - COALESCE(r.reserved, 0)) AS quantity
 FROM latest_stock AS s
 LEFT JOIN reservations AS r ON r.sku = s.sku;
+
+CREATE TABLE IF NOT EXISTS product_images (
+    sku TEXT PRIMARY KEY REFERENCES products(sku) ON DELETE CASCADE,
+    content_type TEXT NOT NULL
+        CHECK (content_type IN ('image/jpeg', 'image/png', 'image/webp')),
+    image_data BYTEA NOT NULL
+        CHECK (octet_length(image_data) BETWEEN 1 AND 5242880)
+);
+
+CREATE TABLE IF NOT EXISTS supplier_orders (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    sku TEXT NOT NULL REFERENCES products(sku),
+    supplier_name TEXT NOT NULL CHECK (length(trim(supplier_name)) > 0),
+    quantity INTEGER NOT NULL CHECK (quantity > 0),
+    created_by TEXT NOT NULL REFERENCES stock_users(login),
+    request_id UUID NOT NULL,
+    ordered_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    receipt_id BIGINT UNIQUE REFERENCES receipts(id),
+    UNIQUE (created_by, request_id)
+);
+
+
+ALTER TABLE products
+    ADD COLUMN IF NOT EXISTS prix_dh NUMERIC(10, 2)
+    CHECK (prix_dh >= 0);
+
+ALTER TABLE order_lines
+    ADD COLUMN IF NOT EXISTS prix_unitaire_dh NUMERIC(10, 2)
+    CHECK (prix_unitaire_dh >= 0);
+
+ALTER TABLE customer_orders
+    ADD COLUMN IF NOT EXISTS delivery_address VARCHAR(250),
+    ADD COLUMN IF NOT EXISTS delivery_city    VARCHAR(100),
+    ADD COLUMN IF NOT EXISTS delivery_phone   VARCHAR(30);
+ALTER TABLE stock_users
+    ADD COLUMN IF NOT EXISTS delivery_address VARCHAR(250),
+    ADD COLUMN IF NOT EXISTS delivery_city VARCHAR(100),
+    ADD COLUMN IF NOT EXISTS delivery_phone VARCHAR(30);
